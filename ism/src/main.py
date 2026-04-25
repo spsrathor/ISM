@@ -1,13 +1,18 @@
 import sys
 import os
 import logging
+from pathlib import Path
 
 # Set working directory to script directory to ensure imports and relative paths work
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+ICON_PATH = PROJECT_ROOT / "icon.png"
+LOG_DIR = Path(os.environ.get("LOCALAPPDATA", PROJECT_ROOT)) / "InternetSpeedMeter"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 # Setup logging
 logging.basicConfig(
-    filename='ism_debug.log', 
+    filename=LOG_DIR / "internet_speed_meter.log",
     level=logging.DEBUG, 
     format='%(asctime)s - %(levelname)s - %(message)s'
 )
@@ -15,8 +20,8 @@ logging.basicConfig(
 logging.info("Application starting...")
 
 try:
-    from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QStyle
-    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
+    from PySide6.QtGui import QAction, QIcon
     from monitor import NetworkStats
     from ui.overlay import SpeedOverlay
     from ui.dashboard import Dashboard
@@ -29,6 +34,9 @@ def main():
     logging.info("Initializing QApplication...")
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    app_icon = QIcon(str(ICON_PATH)) if ICON_PATH.exists() else QIcon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
     
     # Initialize components
     print("Initializing monitor...")
@@ -37,41 +45,41 @@ def main():
     overlay = SpeedOverlay()
     print("Initializing dashboard...")
     dashboard = Dashboard(monitor)
+    if not app_icon.isNull():
+        dashboard.setWindowIcon(app_icon)
     
     # Connect signals
     monitor.stats_updated.connect(overlay.update_stats)
+    monitor.stats_updated.connect(dashboard.update_stats)
 
     def shutdown():
         logging.info("Application shutting down...")
+        dashboard.stop()
         monitor.stop_monitoring()
     
-    def toggle_dashboard():
+    def show_dashboard():
         try:
-            if dashboard.isVisible():
-                dashboard.hide()
-            else:
-                dashboard.show()
-                dashboard.raise_()
-                dashboard.activateWindow()
-                dashboard.refresh_data() # Initial refresh
+            dashboard.show()
+            dashboard.raise_()
+            dashboard.activateWindow()
+            dashboard.refresh_data()
         except Exception as e:
-            print(f"Error toggling dashboard: {e}")
+            print(f"Error showing dashboard: {e}")
             import traceback
             traceback.print_exc()
             
-    overlay.clicked.connect(toggle_dashboard)
+    overlay.clicked.connect(show_dashboard)
     
     # System Tray
     print("Setting up tray...")
-    icon = app.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
-    tray_icon = QSystemTrayIcon(icon, app)
+    tray_icon = QSystemTrayIcon(app_icon, app)
     tray_menu = QMenu()
     
     # Startup Manager
     startup_manager = StartupManager()
     
     action_dashboard = QAction("Show Dashboard", app)
-    action_dashboard.triggered.connect(toggle_dashboard)
+    action_dashboard.triggered.connect(show_dashboard)
     tray_menu.addAction(action_dashboard)
     
     action_overlay = QAction("Show Overlay", app)
@@ -93,6 +101,15 @@ def main():
     tray_menu.addAction(action_exit)
     
     tray_icon.setContextMenu(tray_menu)
+    tray_icon.activated.connect(
+        lambda reason: show_dashboard()
+        if reason
+        in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        )
+        else None
+    )
     tray_icon.show()
     app.aboutToQuit.connect(shutdown)
     
@@ -100,7 +117,7 @@ def main():
     print("Starting monitor...")
     monitor.start_monitoring()
     print("Showing overlay...")
-    overlay.show()
+    overlay.attach_to_taskbar()
     
     print("Entering event loop...")
     try:

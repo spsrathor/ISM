@@ -1,6 +1,7 @@
 import winreg
 import sys
 import os
+from pathlib import Path
 
 class StartupManager:
     def __init__(self, app_name="InternetSpeedMeter"):
@@ -24,7 +25,10 @@ class StartupManager:
             key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key_path, 0, winreg.KEY_ALL_ACCESS)
             if enable:
                 # Use pythonw.exe to run without console window
-                python_exe = sys.executable.replace("python.exe", "pythonw.exe")
+                python_path = Path(sys.executable)
+                python_exe = python_path.with_name("pythonw.exe")
+                if not python_exe.exists():
+                    python_exe = python_path
                 
                 # Assuming main.py is the entry point
                 # We need the absolute path to the script
